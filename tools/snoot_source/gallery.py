@@ -10,13 +10,16 @@ import subprocess
 
 from PIL import Image
 
-from .config import GAME
+from .config import GAME, PROFILE
 from .images import encode
 from . import render
 
 LABELS = {"CG": "CG", "Animations": "Animaciones", "Lewd": "Adicionales",
           "Fullbody": "Personajes", "Backgrounds": "Fondos"}
-THUMB = (108, 61)
+SCALE = PROFILE.view[0] / 480
+VIEW = PROFILE.view
+MOVIE_SIZE = (VIEW[0], round(VIEW[0] * 9 / 16))
+THUMB = (round(108 * SCALE), round(61 * SCALE))
 MOVIE_FPS = Fraction(24000, 1001)
 
 
@@ -37,18 +40,19 @@ def extract_movie(path: str, item: int, duration: float, output: Path) -> list[s
     ffmpeg = shutil.which("ffmpeg") or str(Path.home() / "AppData/Local/Microsoft/WinGet/Links/ffmpeg.exe")
     count = movie_frame_count(duration)
     command = [ffmpeg, "-hide_banner", "-loglevel", "error", "-i", str(GAME / path), "-an", "-vf",
-               f"fps={MOVIE_FPS.numerator}/{MOVIE_FPS.denominator},scale=480:270:flags=lanczos",
+               f"fps={MOVIE_FPS.numerator}/{MOVIE_FPS.denominator},scale={MOVIE_SIZE[0]}:{MOVIE_SIZE[1]}:flags=lanczos",
                "-frames:v", str(count), "-pix_fmt", "rgba",
                "-f", "rawvideo", "-"]
     raw = subprocess.run(command, capture_output=True, check=True).stdout
-    frame_bytes = 480 * 270 * 4
+    frame_bytes = MOVIE_SIZE[0] * MOVIE_SIZE[1] * 4
     if len(raw) != count * frame_bytes:
         raise ValueError(f"Video {path}: se esperaban {count} cuadros y llegaron {len(raw) // frame_bytes}")
     names = []
     for frame_index in range(count):
         top = frame_index * frame_bytes
-        image = Image.new("RGBA", (480, 272), (0, 0, 0, 255))
-        image.paste(Image.frombytes("RGBA", (480, 270), raw[top:top + frame_bytes]), (0, 1))
+        image = Image.new("RGBA", VIEW, (0, 0, 0, 255))
+        image.paste(Image.frombytes("RGBA", MOVIE_SIZE, raw[top:top + frame_bytes]),
+                    (0, VIEW[1] - MOVIE_SIZE[1]))
         name = f"GM{item:03d}_{frame_index:03d}.IMG"
         (output / name).write_bytes(encode(image, 0, image.size))
         names.append(name)
@@ -66,8 +70,8 @@ def fit(source: Image.Image, size: tuple[int, int]) -> Image.Image:
 def make_view(task):
     index, recipe, directory = task
     source = render.render(recipe)
-    view = Image.new("RGBA", (480, 272), (0, 0, 0, 255))
-    view.alpha_composite(fit(source, (480, 248)), (0, 0))
+    view = Image.new("RGBA", VIEW, (0, 0, 0, 255))
+    view.alpha_composite(fit(source, (VIEW[0], VIEW[1] - round(24 * SCALE))), (0, 0))
     (Path(directory) / f"GV{index:03d}.IMG").write_bytes(encode(view, 0, view.size))
     return index, fit(source, THUMB)
 
@@ -92,12 +96,13 @@ def build(meta: dict, output: Path, table, reuse=False) -> dict:
                GAME / "gui/gallery/unlocked_cg_button_cover.png", GAME / "src/gallery_dataset.json"]
     sources += [GAME / movie["path"] for _, movie in movies]
     manifest = {"tabs": tabs, "entries": len(entries), "columns": 4, "rows": 3,
+                "profile": PROFILE.name, "view": VIEW,
                 "animations": [{"entry": i, "movie": entry["movie"], "fps": float(MOVIE_FPS)}
                                for i, entry in enumerate(entries)
                                if entry.get("movie")],
                 "sources": {str(p.relative_to(GAME)): hashlib.sha256(p.read_bytes()).hexdigest() for p in sources},
                 "files": expected}
-    previous = output / "PSP_GALLERY.json"
+    previous = output / f"{PROFILE.name.upper()}_GALLERY.json"
     if not (reuse and previous.exists() and json.loads(previous.read_text(encoding="utf-8")) == manifest
             and all((output / name).is_file() for name in expected)):
         tasks = []
@@ -107,14 +112,16 @@ def build(meta: dict, output: Path, table, reuse=False) -> dict:
         with ProcessPoolExecutor(max_workers=4) as pool:
             thumbs = dict(pool.map(make_view, tasks))
         with Image.open(sources[0]) as image:
-            base = image.convert("RGBA").resize((480, 272), Image.Resampling.LANCZOS)
+            base = image.convert("RGBA").resize(VIEW, Image.Resampling.LANCZOS)
         with Image.open(sources[1]) as image:
             base.alpha_composite(image.convert("RGBA").resize(base.size, Image.Resampling.LANCZOS))
         for t, tab in enumerate(tabs):
             for page in range((len(tab["entries"]) + 11) // 12):
                 frame = base.copy()
                 for cell, ident in enumerate(tab["entries"][page * 12:(page + 1) * 12]):
-                    frame.alpha_composite(thumbs[ident], (12 + cell % 4 * 116, 48 + cell // 4 * 69))
+                    frame.alpha_composite(thumbs[ident],
+                                          (round(12 * SCALE) + cell % 4 * round(116 * SCALE),
+                                           round(48 * SCALE) + cell // 4 * round(69 * SCALE)))
                 (output / f"G{t:02d}{page:02d}.IMG").write_bytes(encode(frame, 0, frame.size))
         with Image.open(sources[2]) as source:
             cover = source.convert("RGBA").resize(THUMB, Image.Resampling.LANCZOS)

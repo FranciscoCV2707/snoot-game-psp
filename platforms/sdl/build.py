@@ -102,12 +102,15 @@ def build(trace: bool = False, profile: str | None = None, defines=()) -> Path:
     if trace:
         command.append("-DVN_TRACE")
     command.extend(view_flags(profile))
+    command.extend(presentation_flags(profile))
     if profile == "psp":
-        command.append("-DVN_PSP_NATIVE_MENU")
+        command.extend(["-DVN_PSP_NATIVE_MENU", "-DVN_NATIVE_AUDIO"])
+    elif profile == "vita":
+        command.extend(["-DVN_VITA_NATIVE_MENU", "-DVN_NATIVE_AUDIO"])
     command.extend(f"-D{d}" for d in defines)
     command.extend(str(source) for source in sources)
     command.extend(flags)
-    if profile == "psp":
+    if profile in ("psp", "vita"):
         command.extend(["-lvorbisfile", "-lvorbis", "-logg"])
         for library in ("libvorbisfile-3.dll", "libvorbis-0.dll", "libogg-0.dll"):
             shutil.copy2(MSYS / library, out / library)

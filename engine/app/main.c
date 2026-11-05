@@ -16,8 +16,10 @@
 #include "app.h"
 #include "game.h"
 #include "game_config.h"
-#ifdef VN_PSP_NATIVE_MENU
+#if defined(VN_PSP_NATIVE_MENU) || defined(VN_VITA_NATIVE_MENU)
 #include "psp_menu.h"
+#endif
+#ifdef VN_NATIVE_AUDIO
 #include "audio_native.h"
 #endif
 #include "ui_text.h"
@@ -45,6 +47,12 @@
 #define MAX_EXTRAS     10
 #define MAX_ENDINGS    8
 #define SLOTS          3
+#ifdef VN_VITA_NATIVE_MENU
+#define VITA_SLOTS_X     (SCREEN_W * 24 / 320)
+#define VITA_SLOTS_TOP  (SCREEN_H * 62 / 240)
+#define VITA_SLOTS_STEP (SCREEN_H * 45 / 240)
+#define VITA_SLOTS_H    (SCREEN_H * 43 / 240)
+#endif
 
 typedef struct {
 	char name[64];
@@ -115,6 +123,11 @@ static int dev_count, dev_chapter;
 static uint32_t dev_offset[MAX_DEV];
 static uint8_t dev_var[MAX_DEV], dev_value[MAX_DEV];
 static char dev_name[MAX_DEV][32];
+#ifdef VN_VITA_NATIVE_MENU
+static State dev_back = ST_TITLE;
+static int pref_skip_unseen, pref_skip_after_choices = 1, pref_transitions = 2;
+static int pref_chapter_select = 1;
+#endif
 
 /* Modo saltar (R1): pasa lo ya leido sin cargar nada del CD; se detiene en texto nuevo, finales y cambios de capitulo */
 static int skip_mode, eat_cross;
@@ -132,8 +145,13 @@ static char extra_name[MAX_EXTRAS][42];
 static const Special *special; /* la pantalla especial abierta */
 
 /* Partida y progreso */
+#ifdef VN_VITA_NATIVE_MENU
+static int music_level = 6, sfx_level = 8;
+static int text_speed_cps = TEXT_DEFAULT_CPS, auto_forward_seconds = 15;
+#else
 static int music_level = 10, sfx_level = 10;
 static int text_speed_cps = TEXT_DEFAULT_CPS, auto_forward_seconds;
+#endif
 static uint32_t say_auto_elapsed_frames;
 static uint32_t play_frames; /* tiempo de la partida actual */
 static int playing_extra;    /* la partida es un capitulo extra: al terminar vuelve al titulo */
@@ -791,6 +809,12 @@ static void begin_transition(void)
 	default:
 		trans_len = 0;
 	}
+#ifdef VN_VITA_NATIVE_MENU
+	if (pref_transitions == 0)
+		trans_len = 0;
+	else if (pref_transitions == 1 && trans_len > 1)
+		trans_len = (trans_len + 1) / 2;
+#endif
 	if (skip_mode || trans_len <= 0)
 		return;
 	if (trans_type == TR_DISSOLVE || trans_type == TR_FADE || trans_type == TR_FADE_WHITE) {
@@ -891,11 +915,8 @@ static void move_position(int slot, int tag, int w, int h, int *x, int *y)
  * GPU multiplica cada textura por su color sin costo. Fundido a negro: la entrada sube el brillo de 0 a 1. */
 static int transition_brightness(void)
 {
-	int p;
-
 	if (state != ST_TRANS || trans_len <= 0)
 		return 256;
-	p = trans_t * 256 / trans_len;
 	/* En PSP el snapshot se compone encima de la escena nueva con alfa (1-p). La escena nueva debe quedar
 	 * a brillo normal; oscurecerla tambien multiplicaba p dos veces y hacia parpadear la pantalla casi a negro. */
 	if (trans_type == TR_DISSOLVE && snap_x >= 0)
@@ -1039,7 +1060,7 @@ static void draw_scene(void)
 				y += h * (256 - comp) / 512;
 				left = SCREEN_W / 2 + ((x - cam_x - SCREEN_W / 2) * scale) / 256;
 				top = VIEW_Y + VIEW_H / 2 + ((y - cam_y - (VIEW_Y + VIEW_H / 2)) * scale) / 256;
-				#ifdef VN_PSP_NATIVE_MENU
+				#if defined(VN_PSP_NATIVE_MENU) || defined(VN_VITA_NATIVE_MENU)
 				img_draw_ex_alpha_rot(img, layer, left + scene_dx, top + scene_dy, lk.flip,
 				                     (lk.zoom * cam_z / 256) * scale * comp / (256 * 256), lk.r, lk.g, lk.b,
 				                     lk.angle, lk.alpha);
@@ -1049,7 +1070,7 @@ static void draw_scene(void)
 				                lk.angle);
 				#endif
 			} else {
-				#ifdef VN_PSP_NATIVE_MENU
+				#if defined(VN_PSP_NATIVE_MENU) || defined(VN_VITA_NATIVE_MENU)
 				img_draw_ex_alpha_rot(img, layer, cam_sx(x) + scene_dx, cam_sy(y) + scene_dy, lk.flip,
 				                     lk.zoom * cam_z / 256, lk.r, lk.g, lk.b, lk.angle, lk.alpha);
 				#else
@@ -1074,7 +1095,7 @@ static void draw_box(int with_text)
 	const Speaker *sp = vm.ev_speaker < speaker_count ? &speakers[vm.ev_speaker] : &speakers[0];
 	int k = box_level;
 
-#ifdef VN_PSP_NATIVE_MENU
+#ifdef VN_NATIVE_SNOOT_MENU
 	snoot_psp_dialog_draw(&run, sp->name, sp->r, sp->g, sp->b, k, BOX_FADE, with_text);
 	return;
 #endif
@@ -1174,6 +1195,17 @@ static void draw_menu(void)
 		draw_imgmenu();
 		return;
 	}
+	#ifdef VN_VITA_NATIVE_MENU
+	{
+		const char *choices[VM_MENU_MAX];
+		int i;
+
+		for (i = 0; i < vm.menu_n; i++)
+			choices[i] = text_string(vm.menu_text[menu_order[i]]);
+		snoot_psp_choice_draw(choices, vm.menu_n, menu_cursor);
+		return;
+	}
+	#endif
 	int lh = font_line_height(), i, y, last;
 
 	video_rect(LAYER_BOX, 0, 0, SCREEN_W, SCREEN_H, 0, 0, 0, 1);
@@ -1321,6 +1353,12 @@ static void update_dev(void)
 	if (input_pressed(BTN_DOWN) && menu_cursor < dev_count + extra_count)
 		menu_cursor++;
 	if (input_pressed(BTN_CIRCLE)) {
+#ifdef VN_VITA_NATIVE_MENU
+		if (dev_back != ST_TITLE) {
+			state = dev_back;
+			return;
+		}
+#endif
 		go_title();
 		return;
 	}
@@ -1373,6 +1411,9 @@ static void draw_dev(void)
  * 12 tiempo u32, 16 fondo u16, 18 anim del fondo u16, 20 musica i16, 22 ambientes 4 x i16, 32 variables 64 x i16,
  * 160 llamadas 8 x (capitulo u16, pc u32), 208 contador de orden u32, 212 sprites (copia de VmSprite). */
 #define OFS_OPTIONS 16
+#ifdef VN_VITA_NATIVE_MENU
+#define OFS_VITA_PREFS (SAVE_DATA_BYTES - 8)
+#endif
 #define OFS_ENDINGS 20
 #define OFS_BONUS   24
 #define OFS_GALLERY 32
@@ -1386,6 +1427,9 @@ static void draw_dev(void)
 #define SL_SPRITES  212
 
 typedef char SaveLayoutFits[(OFS_CANVAS + 1152 <= SAVE_DATA_BYTES) ? 1 : -1];
+#ifdef VN_VITA_NATIVE_MENU
+typedef char VitaPrefsFit[(OFS_CANVAS + 1152 <= OFS_VITA_PREFS) ? 1 : -1];
+#endif
 
 static uint8_t save_buf[SAVE_DATA_BYTES] __attribute__((aligned(4)));
 static int card_state = SAVE_NO_FILE;
@@ -1414,6 +1458,13 @@ static void progress_to_buf(void)
 	save_buf[OFS_OPTIONS + 1] = (uint8_t)sfx_level;
 	save_buf[OFS_OPTIONS + 2] = text_speed_cps == 0 ? 255 : (uint8_t)text_speed_cps;
 	save_buf[OFS_OPTIONS + 3] = (uint8_t)auto_forward_seconds;
+#ifdef VN_VITA_NATIVE_MENU
+	save_buf[OFS_VITA_PREFS] = (uint8_t)pref_transitions;
+	save_buf[OFS_VITA_PREFS + 1] = (uint8_t)pref_skip_unseen;
+	save_buf[OFS_VITA_PREFS + 2] = (uint8_t)pref_skip_after_choices;
+	save_buf[OFS_VITA_PREFS + 3] = (uint8_t)pref_chapter_select;
+	save_buf[OFS_VITA_PREFS + 4] = 0xa5; /* marca las preferencias extendidas Vita */
+#endif
 	wr32(save_buf + OFS_ENDINGS, endings_mask);
 	wr32(save_buf + OFS_BONUS, bonus_mask);
 	memcpy(save_buf + OFS_GALLERY, gallery_seen, sizeof(gallery_seen));
@@ -1443,6 +1494,20 @@ static void progress_from_buf(void)
 		auto_forward_seconds = 0;
 		break;
 	}
+#ifdef VN_VITA_NATIVE_MENU
+	if (save_buf[OFS_VITA_PREFS + 4] == 0xa5) {
+		pref_transitions = save_buf[OFS_VITA_PREFS] <= 2 ? save_buf[OFS_VITA_PREFS] : 2;
+		pref_skip_unseen = save_buf[OFS_VITA_PREFS + 1] == 1;
+		pref_skip_after_choices = save_buf[OFS_VITA_PREFS + 2] == 1;
+		pref_chapter_select = save_buf[OFS_VITA_PREFS + 3] == 1;
+	} else {
+		pref_transitions = 2;
+		pref_skip_unseen = 0;
+		pref_skip_after_choices = 1;
+		pref_chapter_select = 1;
+		auto_forward_seconds = 15;
+	}
+#endif
 	text_set_default_cps(text_speed_cps);
 #ifdef VN_TRACE
 	printf("settings: loaded music=%d sfx=%d text_cps=%d auto=%d\n", music_level, sfx_level, text_speed_cps,
@@ -1655,13 +1720,13 @@ static int list_input(int *cursor, int n)
 	if (input_pressed(BTN_DOWN))
 		*cursor = (*cursor + 1) % n;
 	if (input_pressed(BTN_CROSS)) {
-#ifdef VN_PSP_NATIVE_MENU
+#ifdef VN_NATIVE_AUDIO
 		audio_native_ui(0);
 #endif
 		return 1;
 	}
 	if (input_pressed(BTN_CIRCLE)) {
-#ifdef VN_PSP_NATIVE_MENU
+#ifdef VN_NATIVE_AUDIO
 		audio_native_ui(1);
 #endif
 		return -1;
@@ -1669,10 +1734,35 @@ static int list_input(int *cursor, int n)
 	return 0;
 }
 
+#ifdef VN_VITA_NATIVE_MENU
+/* Tocar una fila selecciona y activa la misma opción que X. Coordenadas de pantalla del renderer. */
+static int touch_list_row(int top, int step, int height, int n, int left, int right, int *row)
+{
+	int x, y, i;
+	if (!input_touch(&x, &y) || x < left || x >= right)
+		return 0;
+	for (i = 0; i < n; i++)
+		if (y >= top + i * step && y < top + i * step + height) {
+			*row = i;
+			return 1;
+		}
+	return 0;
+}
+#endif
+
 void panel(void)
 {
 	video_rect(LAYER_BOX, 0, 0, SCREEN_W, SCREEN_H, 0, 0, 0, 1);
 	video_rect(LAYER_BOX, 0, 0, SCREEN_W, SCREEN_H, 0, 0, 0, 1);
+}
+
+static void draw_system_panel(void)
+{
+#ifdef VN_VITA_NATIVE_MENU
+	if (snoot_psp_menu_draw("SYSTEM_MENU"))
+		return;
+#endif
+	panel();
 }
 
 /* Capitulos extra visibles: la regla es de cada juego (games/<juego>/game.c) */
@@ -1694,14 +1784,15 @@ static void go_title(void)
 	skip_mode = 0;
 	dev_session = 0;
 	playing_extra = 0;
-#ifdef VN_PSP_NATIVE_MENU
+#ifdef VN_NATIVE_SNOOT_MENU
 	ui_cursor = 0;
 #else
 	ui_cursor = newest_slot() >= 0 ? 1 : 0;
 #endif
 	state = ST_TITLE;
-#ifdef VN_PSP_NATIVE_MENU
+#ifdef VN_NATIVE_AUDIO
 	audio_native_title();
+	audio_set_levels(music_level, sfx_level);
 #endif
 }
 
@@ -1727,8 +1818,8 @@ static void open_options(State back)
 /* Filas del titulo: 0 comenzar, 1 continuar, 2 capitulos extra (solo si el juego tiene), 3 galeria, 4 opciones */
 static int title_rows(int *row)
 {
-#ifdef VN_PSP_NATIVE_MENU
-	/* Opciones del menú anterior, con arte original adaptado a PSP. */
+#ifdef VN_NATIVE_SNOOT_MENU
+	/* Conserva las cinco opciones del menú portátil basado en el arte original. */
 	static const int original[] = {0, 1, 2, 3, 4};
 	memcpy(row, original, sizeof(original));
 	return 5;
@@ -1745,16 +1836,32 @@ static int title_rows(int *row)
 static void update_title(void)
 {
 	int extras[MAX_EXTRAS], rows[6], n = title_rows(rows);
+#ifdef VN_VITA_NATIVE_MENU
+	int touched_row;
+#endif
 
-	if (input_down(BTN_L1) && input_down(BTN_R1) && input_pressed(BTN_SELECT) && dev_count) {
+#ifdef VN_VITA_NATIVE_MENU
+	if (input_down(BTN_L1) && input_down(BTN_R1) && input_pressed(BTN_SELECT) && dev_count && pref_chapter_select) {
 		menu_cursor = menu_top = 0;
+		dev_back = ST_TITLE;
 		state = ST_DEV;
 		return;
 	}
+#endif
 	if (ui_cursor >= n)
 		ui_cursor = n - 1;
-	if (list_input(&ui_cursor, n) != 1)
-		return;
+	{
+		int activated = 0;
+#ifdef VN_VITA_NATIVE_MENU
+		if (touch_list_row(SCREEN_W * 82 / 480, SCREEN_W * 33 / 480, SCREEN_W * 32 / 480, n,
+		                   SCREEN_W * 340 / 480, SCREEN_W * 465 / 480, &touched_row)) {
+			ui_cursor = touched_row;
+			activated = 1;
+		}
+#endif
+		if (!activated && list_input(&ui_cursor, n) != 1)
+			return;
+	}
 	switch (rows[ui_cursor]) {
 	case 0:
 		dev_session = 0;
@@ -1776,7 +1883,7 @@ static void update_title(void)
 		}
 		break;
 	case 3:
-#ifdef VN_PSP_NATIVE_MENU
+#ifdef VN_NATIVE_SNOOT_MENU
 		snoot_psp_gallery_open();
 #endif
 		gallery_pos = 0;
@@ -1790,11 +1897,11 @@ static void update_title(void)
 
 static void draw_title(void)
 {
-#ifdef VN_PSP_NATIVE_MENU
+#ifdef VN_NATIVE_SNOOT_MENU
 	char page[16];
 	snprintf(page, sizeof(page), "MENU%d%s", ui_cursor, bonus_mask & BONUS_MENU_EPILOGUE ? "E" : "");
 	if (!snoot_psp_menu_draw(page)) {
-		draw_center(SCREEN_H / 3, "Faltan los recursos del menú PSP", 255, 128, 128);
+		draw_center(SCREEN_H / 3, "Faltan los recursos del menú", 255, 128, 128);
 		draw_center(SCREEN_H / 2, "Reinstala la carpeta DATA del port", 128, 128, 128);
 	}
 #else
@@ -1802,6 +1909,12 @@ static void draw_title(void)
 	uint32_t disabled = newest_slot() < 0 ? 2 : 0;
 	int extras[MAX_EXTRAS], rows[5], items_n = title_rows(rows), k;
 	const char *items[5];
+	int title_y = 130;
+#if SCREEN_W > 320
+	int line_height = font_line_height() + font_line_height() * 2 / 7;
+	int list_top = (SCREEN_H - items_n * line_height) / 2;
+	title_y = list_top * 240 / SCREEN_H;
+#endif
 
 	for (k = 0; k < items_n; k++)
 		items[k] = title_items[rows[k]];
@@ -1809,13 +1922,13 @@ static void draw_title(void)
 		disabled |= 4;
 	if (logo && logo->kind <= 1)
 		img_draw(logo, LAYER_TEXT, (SCREEN_W - logo->full_w) / 2, 12);
-	draw_list(130, items, items_n, ui_cursor, disabled);
+	draw_list(title_y, items, items_n, ui_cursor, disabled);
 	if (disabled & 4) {
 		const Image *lock = lock_image ? res_get(lock_image) : 0;
 
 		if (lock && lock->kind <= 1)
 			img_draw(lock, LAYER_TEXT, (SCREEN_W + font_width(items[2])) / 2 + SYS_X(6),
-			         SYS_Y(130) + 2 * (font_line_height() + font_line_height() * 2 / 7) + SYS_Y(2));
+			         SYS_Y(title_y) + 2 * (font_line_height() + font_line_height() * 2 / 7) + SYS_Y(2));
 	}
 #endif
 }
@@ -1827,6 +1940,14 @@ static int pause_opened; /* cuadro en que se abrio (el mismo Start no la cierra)
 static void update_pause_menu(void)
 {
 	int r = list_input(&ui_cursor, 6);
+#ifdef VN_VITA_NATIVE_MENU
+	int row;
+	if (touch_list_row(SYS_Y(70), font_line_height() + font_line_height() * 2 / 7, font_line_height() + 2, 6,
+	                   SYS_X(20), SCREEN_W - SYS_X(20), &row)) {
+		ui_cursor = row;
+		r = 1;
+	}
+#endif
 
 	if (r < 0 || (input_pressed(BTN_START) && video_frames() != pause_opened)) {
 		state = pause_from;
@@ -1882,6 +2003,14 @@ static void do_save(int slot)
 static void update_slots(void)
 {
 	int r = list_input(&ui_cursor, SLOTS);
+#ifdef VN_VITA_NATIVE_MENU
+	int row;
+	if (touch_list_row(VITA_SLOTS_TOP, VITA_SLOTS_STEP, VITA_SLOTS_H, SLOTS,
+	                   VITA_SLOTS_X, SCREEN_W - VITA_SLOTS_X, &row)) {
+		ui_cursor = row;
+		r = 1;
+	}
+#endif
 
 	if (r < 0) {
 		ui_cursor = 0;
@@ -1908,10 +2037,54 @@ static void update_slots(void)
 
 static void draw_slots(void)
 {
-	int lh = font_line_height() + 10, i, newest = newest_slot();
+	int i, newest = newest_slot();
 	char line[96];
+#ifndef VN_VITA_NATIVE_MENU
+	int lh = font_line_height() + 10;
+#endif
 
-	panel();
+	draw_system_panel();
+#ifdef VN_VITA_NATIVE_MENU
+	font_draw(LAYER_DEBUG, VITA_SLOTS_X, SYS_Y(16), ui_mode == UI_SAVE ? "GUARDAR PARTIDA" : "CARGAR PARTIDA",
+	          224, 244, 255);
+	font_draw(LAYER_DEBUG, VITA_SLOTS_X, SYS_Y(36), "SELECCIONA UN ESPACIO", 120, 190, 208);
+	for (i = 0; i < SLOTS; i++) {
+		const uint8_t *s = slot_ptr(i);
+		int x = VITA_SLOTS_X, y = VITA_SLOTS_TOP + i * VITA_SLOTS_STEP;
+		int w = SCREEN_W - VITA_SLOTS_X * 2, h = VITA_SLOTS_H, sel = i == ui_cursor;
+		uint32_t secs = s[0] ? rd32(s + 12) / 60 : 0;
+		int ch = s[0] ? rd16(s + 2) : -1;
+
+		/* Tarjeta oscura con acento turquesa y borde de seleccion en el estilo del menu Vita. */
+		video_rect(LAYER_TEXT, x, y, w, h, 12, 24, 49, 1);
+		video_rect(LAYER_TEXT, x, y, w, SYS_Y(1) + (sel ? SYS_Y(1) : 0), sel ? 92 : 48,
+		           sel ? 225 : 112, sel ? 245 : 156, 0);
+		video_rect(LAYER_TEXT, x, y, sel ? SYS_X(2) : SYS_X(1), h,
+		           sel ? 92 : 48, sel ? 225 : 112, sel ? 245 : 156, 0);
+		video_rect(LAYER_TEXT, x + SYS_X(12), y + SYS_Y(9), SYS_X(28), SYS_Y(22),
+		           sel ? 24 : 30, sel ? 92 : 48, sel ? 118 : 72, 1);
+		snprintf(line, sizeof(line), "%02d", i + 1);
+		font_draw(LAYER_DEBUG, x + SYS_X(17), y + SYS_Y(11), line, 160, 235, 250);
+		font_draw(LAYER_DEBUG, x + SYS_X(50), y + SYS_Y(8),
+		          !s[0] ? "ESPACIO DISPONIBLE" : i == newest ? "PARTIDA MAS RECIENTE" : "PARTIDA GUARDADA",
+		          sel ? 120 : 96, sel ? 222 : 170, sel ? 245 : 192);
+		if (s[0]) {
+			font_draw(LAYER_DEBUG, x + SYS_X(50), y + SYS_Y(20),
+			          ch >= 0 && ch < MAX_CHAPTERS ? chapter_name[ch] : "Capitulo guardado", 245, 248, 255);
+			snprintf(line, sizeof(line), "TIEMPO JUGADO   %02d:%02d", (int)(secs / 3600), (int)(secs / 60 % 60));
+			font_draw(LAYER_DEBUG, x + SYS_X(50), y + SYS_Y(32), line, 138, 175, 194);
+		} else {
+			font_draw(LAYER_DEBUG, x + SYS_X(50), y + SYS_Y(20),
+			          ui_mode == UI_SAVE ? "Toca esta tarjeta para guardar aqui" : "No hay datos en este espacio",
+			          190, 202, 216);
+		}
+		if (sel) {
+			font_draw(LAYER_DEBUG, x + w - SYS_X(58), y + SYS_Y(16), "X  ELEGIR", 115, 230, 248);
+			video_rect(LAYER_TEXT, x + w - SYS_X(8), y + SYS_Y(8), SYS_X(2), h - SYS_Y(16), 92, 225, 245, 0);
+		}
+	}
+	font_draw(LAYER_DEBUG, VITA_SLOTS_X, SCREEN_H - SYS_Y(18), "TOCA UNA TARJETA   X ELEGIR   O VOLVER", 112, 155, 176);
+#else
 	draw_center(SYS_Y(30), ui_mode == UI_SAVE ? TX(T_SAVE_TITLE) : TX(T_LOAD_TITLE), 255, 220, 40);
 	for (i = 0; i < SLOTS; i++) {
 		const uint8_t *s = slot_ptr(i);
@@ -1931,17 +2104,26 @@ static void draw_slots(void)
 		font_draw(LAYER_TEXT, SYS_X(28), y, line, c, sel ? 220 : 128, sel ? 40 : 128);
 	}
 	draw_center(SCREEN_H - SYS_Y(30), TX(T_SLOTS_HELP), 96, 96, 96);
+#endif
 }
 
 static void update_confirm(void)
 {
+	int x, y;
+	int touched = input_touch(&x, &y);
+	int touch_yes = 0, touch_no = 0;
+	if (touched && y >= SYS_Y(108) && y <= SYS_Y(140)) {
+		touch_yes = x < SYS_X(150);
+		touch_no = !touch_yes;
+		confirm_yes = touch_yes;
+	}
 	if (input_pressed(BTN_LEFT) || input_pressed(BTN_RIGHT) || input_pressed(BTN_UP) || input_pressed(BTN_DOWN))
 		confirm_yes = !confirm_yes;
-	if (input_pressed(BTN_CIRCLE) || (input_pressed(BTN_CROSS) && !confirm_yes)) {
+	if (input_pressed(BTN_CIRCLE) || (input_pressed(BTN_CROSS) && !confirm_yes) || touch_no) {
 		state = confirm_action == CONF_OVERWRITE ? ST_SLOTS : ST_PMENU;
 		return;
 	}
-	if (!input_pressed(BTN_CROSS))
+	if (!input_pressed(BTN_CROSS) && !touch_yes)
 		return;
 	if (confirm_action == CONF_OVERWRITE) {
 		do_save(ui_slot);
@@ -1953,7 +2135,7 @@ static void update_confirm(void)
 
 static void draw_confirm(void)
 {
-	panel();
+	draw_system_panel();
 	draw_center(SYS_Y(90), confirm_text, 128, 128, 128);
 	font_draw(LAYER_TEXT, SYS_X(120), SYS_Y(120), TX(T_YES), confirm_yes ? 255 : 96, confirm_yes ? 220 : 96,
 	          confirm_yes ? 40 : 96);
@@ -1964,57 +2146,105 @@ static void draw_confirm(void)
 static void update_options(void)
 {
 	int *level = ui_cursor == 0 ? &music_level : ui_cursor == 1 ? &sfx_level : 0;
-#ifdef VN_PSP_NATIVE_MENU
+	int touch_x = 0, touch_y = 0, touched = input_touch(&touch_x, &touch_y), touch_activate = 0;
+	int touch_left = 0, touch_right = 0;
+#ifdef VN_VITA_NATIVE_MENU
+	const int option_count = 11;
+#elif defined(VN_NATIVE_SNOOT_MENU)
 	const int option_count = 5;
 #else
 	const int option_count = 3;
 #endif
+	if (touched) {
+#ifdef VN_VITA_NATIVE_MENU
+		int row = (touch_y - SCREEN_W * 32 / 480) / (SCREEN_W * 20 / 480);
+		if (touch_x >= SCREEN_W * 28 / 480 && touch_x < SCREEN_W * 310 / 480 && row >= 0 && row < option_count &&
+		    touch_y >= SCREEN_W * 32 / 480 &&
+		    touch_y < SCREEN_W * (32 + option_count * 20) / 480) {
+			ui_cursor = row;
+			touch_activate = 1;
+			if (row < 2) {
+				int start = SCREEN_W * 210 / 480, width = SCREEN_W * 80 / 480;
+				int value = (touch_x - start) * 10 / width;
+				if (value < 0) value = 0;
+				if (value > 10) value = 10;
+				if (row == 0) music_level = value; else sfx_level = value;
+				ui_changed = 1;
+				touch_activate = 0;
+			} else if (row == 2 || row == 3 || row == 4) {
+				touch_right = touch_x >= SCREEN_W * 200 / 480;
+				touch_left = !touch_right;
+			}
+		}
+#endif
+	}
 
 	if (input_pressed(BTN_UP))
 		ui_cursor = (ui_cursor + option_count - 1) % option_count;
 	if (input_pressed(BTN_DOWN))
 		ui_cursor = (ui_cursor + 1) % option_count;
-	if (level && input_pressed(BTN_LEFT) && *level > 0) {
+	if (level && (input_pressed(BTN_LEFT) || touch_left) && *level > 0) {
 		(*level)--;
 		ui_changed = 1;
 	}
-	if (level && input_pressed(BTN_RIGHT) && *level < 10) {
+	if (level && (input_pressed(BTN_RIGHT) || touch_right) && *level < 10) {
 		(*level)++;
 		ui_changed = 1;
 	}
-#ifdef VN_PSP_NATIVE_MENU
-	if (ui_cursor == 2 && (input_pressed(BTN_LEFT) || input_pressed(BTN_RIGHT))) {
+#ifdef VN_NATIVE_SNOOT_MENU
+	if (ui_cursor == 2 && (input_pressed(BTN_LEFT) || input_pressed(BTN_RIGHT) || touch_left || touch_right)) {
 		static const int speeds[] = {0, 20, 35, 50, 70, 100};
 		int i;
 
 		for (i = 0; i < (int)(sizeof(speeds) / sizeof(speeds[0])) - 1; i++)
 			if (text_speed_cps <= speeds[i])
 				break;
-		if (input_pressed(BTN_RIGHT) && i < (int)(sizeof(speeds) / sizeof(speeds[0])) - 1)
+		if ((input_pressed(BTN_RIGHT) || touch_right) && i < (int)(sizeof(speeds) / sizeof(speeds[0])) - 1)
 			i++;
-		else if (input_pressed(BTN_LEFT) && i > 0 && text_speed_cps >= speeds[i])
+		else if ((input_pressed(BTN_LEFT) || touch_left) && i > 0 && text_speed_cps >= speeds[i])
 			i--;
 		text_speed_cps = speeds[i];
 		text_set_default_cps(text_speed_cps);
 		ui_changed = 1;
 	}
-	if (ui_cursor == 3 && (input_pressed(BTN_LEFT) || input_pressed(BTN_RIGHT))) {
+	if (ui_cursor == 3 && (input_pressed(BTN_LEFT) || input_pressed(BTN_RIGHT) || touch_left || touch_right)) {
 		static const int delays[] = {0, 5, 10, 15, 20, 30};
 		int i;
 
 		for (i = 0; i < (int)(sizeof(delays) / sizeof(delays[0])) - 1; i++)
 			if (auto_forward_seconds <= delays[i])
 				break;
-		if (input_pressed(BTN_RIGHT) && i < (int)(sizeof(delays) / sizeof(delays[0])) - 1)
+		if ((input_pressed(BTN_RIGHT) || touch_right) && i < (int)(sizeof(delays) / sizeof(delays[0])) - 1)
 			i++;
-		else if (input_pressed(BTN_LEFT) && i > 0 && auto_forward_seconds >= delays[i])
+		else if ((input_pressed(BTN_LEFT) || touch_left) && i > 0 && auto_forward_seconds >= delays[i])
 			i--;
 		auto_forward_seconds = delays[i];
 		ui_changed = 1;
 	}
 #endif
+#ifdef VN_VITA_NATIVE_MENU
+	if (ui_cursor == 4 && (input_pressed(BTN_LEFT) || input_pressed(BTN_RIGHT) || input_pressed(BTN_CROSS) || touch_activate)) {
+		if (input_pressed(BTN_CROSS) || touch_activate)
+			pref_transitions = (pref_transitions + 1) % 3;
+		else
+			pref_transitions = (pref_transitions + (input_pressed(BTN_RIGHT) ? 1 : 2)) % 3;
+		ui_changed = 1;
+	}
+	if ((ui_cursor == 5 || ui_cursor == 6 || ui_cursor == 7) && (input_pressed(BTN_CROSS) || touch_activate)) {
+		int *value = ui_cursor == 5 ? &pref_skip_unseen
+		             : ui_cursor == 6 ? &pref_skip_after_choices
+	                              : &pref_chapter_select;
+		*value = !*value;
+		ui_changed = 1;
+	}
+	if (ui_cursor == 9 && pref_chapter_select && (input_pressed(BTN_CROSS) || touch_activate)) {
+		dev_back = ST_OPTIONS;
+		menu_cursor = menu_top = 0;
+		state = ST_DEV;
+	}
+#endif
 	audio_set_levels(music_level, sfx_level);
-	if (input_pressed(BTN_CIRCLE) || (ui_cursor == option_count - 1 && input_pressed(BTN_CROSS))) {
+	if (input_pressed(BTN_CIRCLE) || (ui_cursor == option_count - 1 && (input_pressed(BTN_CROSS) || touch_activate))) {
 #ifdef VN_TRACE
 		int save_result = SAVE_OK;
 #endif
@@ -2029,6 +2259,10 @@ static void update_options(void)
 #ifdef VN_TRACE
 		printf("settings: saved music=%d sfx=%d text_cps=%d auto=%d result=%d\n", music_level, sfx_level,
 		       text_speed_cps, auto_forward_seconds, save_result);
+#ifdef VN_VITA_NATIVE_MENU
+		printf("preferences: transitions=%d unseen=%d after_choices=%d chapter_select=%d lewd=1\n",
+		       pref_transitions, pref_skip_unseen, pref_skip_after_choices, pref_chapter_select);
+#endif
 #endif
 		ui_cursor = 0;
 		state = ui_back;
@@ -2048,8 +2282,14 @@ static void draw_bar(int y, const char *label, int level, int sel)
 
 static void draw_options(void)
 {
-#ifdef VN_PSP_NATIVE_MENU
-	snoot_psp_options_draw(music_level, sfx_level, text_speed_cps, auto_forward_seconds, ui_cursor);
+#ifdef VN_NATIVE_SNOOT_MENU
+	snoot_psp_options_draw(music_level, sfx_level, text_speed_cps, auto_forward_seconds, ui_cursor,
+#ifdef VN_VITA_NATIVE_MENU
+	                       pref_transitions, pref_skip_unseen, pref_skip_after_choices, pref_chapter_select,
+	                       ui_back != ST_TITLE);
+#else
+	                       2, 0, 1, 0, ui_back != ST_TITLE);
+#endif
 	return;
 #endif
 	panel();
@@ -2090,7 +2330,7 @@ static int video_at(int k)
 static void update_gallery(void)
 {
 	int v;
-#ifdef VN_PSP_NATIVE_MENU
+#ifdef VN_NATIVE_SNOOT_MENU
 	if (snoot_psp_gallery_update(gallery_seen, gallery_count)) {
 		ui_cursor = 3;
 		state = ST_TITLE;
@@ -2119,7 +2359,7 @@ static void draw_gallery(void)
 {
 	char line[24];
 	int image = gallery_first_image(gallery_pos);
-#ifdef VN_PSP_NATIVE_MENU
+#ifdef VN_NATIVE_SNOOT_MENU
 	snoot_psp_gallery_draw(gallery_seen, gallery_count);
 	return;
 #endif
@@ -2156,6 +2396,14 @@ static void draw_gallery(void)
 static void update_extras(void)
 {
 	int list[MAX_EXTRAS], n = extras_list(list), r = list_input(&ui_cursor, n);
+#ifdef VN_VITA_NATIVE_MENU
+	int row;
+	if (touch_list_row(SYS_Y(50), font_line_height() + font_line_height() * 2 / 7,
+	                   font_line_height() + 2, n, SYS_X(20), SCREEN_W - SYS_X(20), &row)) {
+		ui_cursor = row;
+		r = 1;
+	}
+#endif
 
 	if (r < 0) {
 		ui_cursor = 2;
@@ -2176,7 +2424,7 @@ static void draw_extras(void)
 
 	for (i = 0; i < n; i++)
 		items[i] = extra_name[list[i]];
-	panel();
+	draw_system_panel();
 	draw_center(SYS_Y(24), TX(T_EXTRAS_TITLE), 255, 220, 40);
 	draw_list(50, items, n, ui_cursor, 0);
 }
@@ -2265,7 +2513,11 @@ static void skip_step(void)
 
 	for (n = 0; skip_mode && n < SKIP_PER_FRAME; n++) {
 		if (state == ST_SAY) {
-			if (!say_seen_before && !dev_session) {
+			if (!say_seen_before && !dev_session
+#ifdef VN_VITA_NATIVE_MENU
+			    && !pref_skip_unseen
+#endif
+			) {
 				skip_mode = 0;
 				break;
 			}
@@ -2286,6 +2538,8 @@ static void update_say(void)
 {
 	int auto_advance = 0;
 	int advance;
+	int touch_x, touch_y;
+	int touched = input_touch(&touch_x, &touch_y);
 
 	if (auto_forward_seconds && text_page_done(&run) && text_finished(&run)) {
 		if (say_auto_elapsed_frames < (uint32_t)auto_forward_seconds * 60)
@@ -2294,7 +2548,7 @@ static void update_say(void)
 	} else {
 		say_auto_elapsed_frames = 0;
 	}
-	advance = (input_pressed(BTN_CROSS) && !eat_cross) ||
+	advance = (input_pressed(BTN_CROSS) && !eat_cross) || touched ||
 	          (text_page_done(&run) && run.auto_next && text_finished(&run)) || auto_advance;
 
 	if (!say_prefetched && !res_prefetch_busy()) {
@@ -2319,18 +2573,36 @@ static void update_say(void)
 
 static void update_imgmenu(void)
 {
+	int tx, ty;
+	int touched = input_touch(&tx, &ty);
+	int i, hit = 0;
 	if ((input_pressed(BTN_LEFT) || input_pressed(BTN_UP)) && menu_cursor > 0)
 		menu_cursor--;
 	if ((input_pressed(BTN_RIGHT) || input_pressed(BTN_DOWN)) && menu_cursor < vm.menu_n - 1)
 		menu_cursor++;
-	if (input_pressed(BTN_CROSS)) {
+	if (touched)
+		for (i = 0; i < vm.menu_n; i++) {
+			const Image *img = scene_image(vm.menu_img_id[i]);
+			if (img && tx >= vm.menu_x[i] && tx < vm.menu_x[i] + img->full_w &&
+			    ty >= VIEW_Y + vm.menu_y[i] && ty < VIEW_Y + vm.menu_y[i] + img->full_h) {
+				menu_cursor = i;
+				hit = 1;
+				break;
+			}
+		}
+	if (input_pressed(BTN_CROSS) || hit) {
 		vm.choice = menu_cursor;
+#ifdef VN_VITA_NATIVE_MENU
+		if (!pref_skip_after_choices)
+			skip_mode = 0;
+#endif
 		state = ST_RUN;
 	}
 }
 
 static void update_menu(void)
 {
+	int tx, ty, touched = input_touch(&tx, &ty), row;
 	if (vm.menu_img) {
 		update_imgmenu();
 		return;
@@ -2339,8 +2611,21 @@ static void update_menu(void)
 		menu_cursor--;
 	if (input_pressed(BTN_DOWN) && menu_cursor < vm.menu_n - 1)
 		menu_cursor++;
+	if (touched && snoot_psp_choice_hit(tx, ty, vm.menu_n, menu_cursor, &row)) {
+		menu_cursor = row;
+		vm.choice = menu_order[menu_cursor];
+#ifdef VN_VITA_NATIVE_MENU
+		if (!pref_skip_after_choices) skip_mode = 0;
+#endif
+		state = ST_RUN;
+		return;
+	}
 	if (input_pressed(BTN_CROSS)) {
 		vm.choice = menu_order[menu_cursor];
+#ifdef VN_VITA_NATIVE_MENU
+		if (!pref_skip_after_choices)
+			skip_mode = 0;
+#endif
 		state = ST_RUN;
 	}
 }
@@ -2549,8 +2834,11 @@ int main(int argc, const char *argv[])
 			update_confirm();
 			break;
 		case ST_NOTICE:
-			if (input_pressed(BTN_CROSS) || input_pressed(BTN_CIRCLE))
+			{
+				int tx, ty;
+				if (input_pressed(BTN_CROSS) || input_pressed(BTN_CIRCLE) || input_touch(&tx, &ty))
 				state = notice_next;
+			}
 			break;
 		default:
 			if (IS_SPECIAL(state) && special->update()) {
@@ -2563,9 +2851,9 @@ int main(int argc, const char *argv[])
 			update_box(); /* en la pausa y los menus la caja queda como estaba */
 		res_tick();
 
-#ifdef VN_PSP_NATIVE_MENU
+#ifdef VN_NATIVE_SNOOT_MENU
 		/* La página del menú no ocupa memoria durante la historia. */
-		if (state != ST_TITLE && state != ST_GALLERY && !(state == ST_OPTIONS && ui_back == ST_TITLE))
+		if (state != ST_TITLE && state != ST_GALLERY && state != ST_OPTIONS)
 			snoot_psp_menu_release();
 #endif
 
@@ -2599,7 +2887,7 @@ int main(int argc, const char *argv[])
 			draw_title();
 			break;
 		case ST_PMENU:
-			panel();
+			draw_system_panel();
 			draw_center(SYS_Y(40), TX(T_PAUSE), 255, 220, 40);
 			draw_list(70, pause_items, 6, ui_cursor, 0);
 			break;
@@ -2619,7 +2907,7 @@ int main(int argc, const char *argv[])
 			draw_confirm();
 			break;
 		case ST_NOTICE:
-			panel();
+			draw_system_panel();
 			draw_center(SYS_Y(92), notice_text, 128, 128, 128);
 			draw_center(SYS_Y(140), TX(T_CROSS_CONTINUE), 96, 96, 96);
 			break;

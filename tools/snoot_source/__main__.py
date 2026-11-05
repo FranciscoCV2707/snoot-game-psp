@@ -1,4 +1,4 @@
-"""Genera los datos PSP directamente desde Snoot Game, sin abrir artefactos de otros ports."""
+"""Genera los datos portatiles directamente desde Snoot Game, sin abrir artefactos de otros ports."""
 import argparse
 import hashlib
 import json
@@ -46,11 +46,15 @@ def main() -> None:
     parser.add_argument("--game", type=Path, default=Path(r"E:/snoot/snootgame/game"))
     parser.add_argument("--out", type=Path, default=Path("build/psp-data"))
     parser.add_argument("--skip-images", action="store_true", help="reutilizar imágenes de una compilación propia anterior")
+    parser.add_argument("--profile", choices=("psp", "vita"), default="psp",
+                        help="perfil de imagen, texto y audio (psp o vita)")
+    parser.add_argument("--audio-only", action="store_true", help="generar solo NATIVE.AUD y sus pistas; requiere el fuente original")
     args = parser.parse_args()
     source_root = args.game.resolve(strict=True)
     source_file_hashes = hash_source_tree(source_root)
     os.environ["SNOOT_SOURCE"] = str(source_root)
     os.environ["SNOOT_BUILD"] = str(args.out.resolve() / "compiled")
+    os.environ["SNOOT_PROFILE"] = args.profile
     from . import audio, font, gallery, images, tables
     from .compiler.compile import compile_all
     from .vnb import Program
@@ -65,6 +69,13 @@ def main() -> None:
         raise RuntimeError("\n".join(result.errors))
     program = Program(work)
     meta = program.meta
+    if args.audio_only:
+        output = args.out.resolve() / "DATA"
+        output.mkdir(parents=True, exist_ok=True)
+        audio_entries = audio.build(meta, output, args.profile)
+        pcm_count = sum(e["codec"] == "pcm_s16le_mono" for e in audio_entries)
+        print(f"Audio {args.profile}: {len(audio_entries) - pcm_count} OGG y {pcm_count} PCM; {output}", flush=True)
+        return
     bases = {chapter["index"]: chapter["text_base"] for chapter in meta["chapters"]}
     resource_map = {
         "text": {bases[i] + j: entry["id"] for i, ir in result.irs.items() for j, entry in enumerate(ir.strings)},
@@ -102,24 +113,30 @@ def main() -> None:
                    if entry is not None and not (output / f"I{i:04d}.IMG").is_file()]
         if missing:
             raise FileNotFoundError(f"Faltan {len(missing)} imágenes: ejecutar sin --skip-images")
-    from tools.profile.psp_menu import build as build_menu
+    if args.profile in {"psp", "vita"}:
+        from tools.profile.psp_menu import build as build_menu
 
-    build_menu(args.game, output, args.out / "menu-preview")
+        build_menu(args.game, output, args.out / "menu-preview", args.profile)
     gallery.build(meta, output, project.images, reuse=args.skip_images)
     for name, asset in (("BOX_NAME", "textbox_long.png"), ("BOX_NONE", "textbox_no_hitch.png")):
         images.convert((0, {"recipe": {"op": "file", "path": f"gui/{asset}"}, "names": [name]}, str(work)))
         shutil.move(str(work / "I0000.IMG"), str(output / f"{name}.IMG"))
-    audio_entries = audio.build(meta, output)
+    for name, asset in (("CHOICE_IDLE", "choice_idle_background.png"),
+                        ("CHOICE_HOVER", "choice_hover_background.png")):
+        images.convert((0, {"recipe": {"op": "file", "path": f"gui/button/{asset}"}, "names": [name]}, str(work)))
+        shutil.move(str(work / "I0000.IMG"), str(output / f"{name}.IMG"))
+    images.convert((0, {"recipe": {"op": "file", "path": "gui/game_menu.png"}, "names": ["SYSTEM_MENU"]}, str(work)))
+    shutil.move(str(work / "I0000.IMG"), str(output / "SYSTEM_MENU.IMG"))
+    audio_entries = audio.build(meta, output, args.profile)
     pcm_count = sum(e["codec"] == "pcm_s16le_mono" for e in audio_entries)
     print(f"Audio fuente: {len(audio_entries) - pcm_count} OGG y {pcm_count} efectos/UI PCM mono", flush=True)
-    sources = {str(Path(name)): digest for name, digest in source_file_hashes.items()
-               if Path(name).suffix.lower() == ".rpy"}
-    manifest = {"source": str(source_root), "language": "es", "lewd": True, "profile": "psp",
-                "scripts_sha256": sources, "source_file_count": len(source_file_hashes),
-                "source_files_sha256": source_file_hashes, "chapters": len(program.chapters),
+    sources = {str(p.relative_to(args.game)): hashlib.sha256(p.read_bytes()).hexdigest()
+               for p in sorted(args.game.rglob("*.rpy"))}
+    manifest = {"source": str(args.game.resolve()), "language": "es", "lewd": True, "profile": args.profile,
+                "scripts_sha256": sources, "chapters": len(program.chapters),
                 "images": sum(e is not None for e in meta["images"]), "audio": len(audio_entries), "audio_pending": False}
     (args.out / "manifest.json").write_text(json.dumps(manifest, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-    print(f"Datos PSP: {output}", flush=True)
+    print(f"Datos {args.profile.upper()}: {output}", flush=True)
 
 
 if __name__ == "__main__":

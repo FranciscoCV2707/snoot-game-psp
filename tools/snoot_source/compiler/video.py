@@ -5,9 +5,10 @@ from functools import lru_cache
 from pathlib import Path
 
 import numpy as np
+from tools.snoot_source.config import PROFILE
 
 FRAMES_WANTED = 10
-SIZE = (480, 270)
+SIZE = (PROFILE.view[0], round(PROFILE.view[0] * 9 / 16))
 
 
 def ffmpeg_path(name="ffmpeg"):

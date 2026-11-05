@@ -38,7 +38,7 @@
 
 /* Todo lo que estaba escrito en pixel de PS1 se expresa ahora como fraction de la pantalla, de forma que con el
  * perfil de PS1 el resultado sea el mismo numero de siempre: la caja ocupa el 30 % del alto (72 px -> fila 168). */
-#ifdef VN_PSP_NATIVE_MENU
+#if defined(VN_PSP_NATIVE_MENU) || defined(VN_VITA_NATIVE_MENU)
 #define BOX_H (SCREEN_H * 278 / 1080) /* gui.textbox_height del original */
 #else
 #define BOX_H (SCREEN_H * 3 / 10)

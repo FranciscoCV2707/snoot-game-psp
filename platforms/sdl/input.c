@@ -17,6 +17,7 @@ static uint8_t done[2800];
 static uint16_t cur, prev;
 static int shot_pending;
 static int touch_x, touch_y, touch_hit;
+static int finger_down;
 #if SDL_TARGET_HAS_JOYSTICK
 static SDL_Joystick *joystick;
 #elif SDL_TARGET_HAS_GAME_CONTROLLER
@@ -28,7 +29,7 @@ extern void sdl_shot_request(void);
  * coordenadas del guion (320x240) con el mapeo inverso del que usa video.c para dibujar: en las consolas
  * con escala manual (PSP, Vita, PS3, PS4) la vista es VIEW_X/Y/W/H; en las de tamano logico (PC, 3DS, Wii,
  * Xbox, Switch, PS2) SDL encaja 320x240 en la ventana manteniendo el aspecto. */
-static void touch_finger(float fx, float fy)
+static void touch_map(float fx, float fy)
 {
 	int wx = (int)(fx * SDL_TARGET_WINDOW_W);
 	int wy = (int)(fy * SDL_TARGET_WINDOW_H);
@@ -44,6 +45,11 @@ static void touch_finger(float fx, float fy)
 	touch_x = (int)((wx - (SDL_TARGET_WINDOW_W - SCREEN_W * s) / 2) / s);
 	touch_y = (int)((wy - (SDL_TARGET_WINDOW_H - SCREEN_H * s) / 2) / s);
 #endif
+}
+
+static void touch_mouse(int x, int y)
+{
+	touch_map((float)x / SDL_TARGET_WINDOW_W, (float)y / SDL_TARGET_WINDOW_H);
 	touch_hit = 1;
 }
 
@@ -103,8 +109,18 @@ void input_update(void)
 	while (SDL_PollEvent(&e)) {
 		if (e.type == SDL_QUIT)
 			autotest_quit = 1;
-		if (e.type == SDL_FINGERDOWN)
-			touch_finger(e.tfinger.x, e.tfinger.y);
+		if (e.type == SDL_FINGERDOWN) {
+			finger_down = 1;
+			touch_map(e.tfinger.x, e.tfinger.y);
+			touch_hit = 1;
+		} else if (e.type == SDL_FINGERMOTION && finger_down) {
+			touch_mouse((int)(e.tfinger.x * SDL_TARGET_WINDOW_W), (int)(e.tfinger.y * SDL_TARGET_WINDOW_H));
+			touch_hit = 0;
+		} else if (e.type == SDL_FINGERUP) {
+			finger_down = 0;
+		} else if (e.type == SDL_MOUSEBUTTONDOWN && e.button.button == SDL_BUTTON_LEFT) {
+			touch_mouse(e.button.x, e.button.y);
+		}
 	}
 	k = SDL_GetKeyboardState(NULL);
 #define KEY(key, bit)                                                                                                  \
@@ -354,9 +370,18 @@ int input_touch_down(int *x, int *y)
 	int mx = 0, my = 0;
 	Uint32 buttons = SDL_GetMouseState(&mx, &my);
 	int down = (buttons & SDL_BUTTON(SDL_BUTTON_LEFT)) != 0;
+	if (finger_down) {
+		if (x)
+			*x = touch_x;
+		if (y)
+			*y = touch_y;
+		return 1;
+	}
+	if (down)
+		touch_mouse(mx, my);
 	if (x)
-		*x = mx;
+		*x = touch_x;
 	if (y)
-		*y = my;
+		*y = touch_y;
 	return down;
 }

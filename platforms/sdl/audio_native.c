@@ -1,5 +1,5 @@
 #include "audio_native.h"
-#ifdef VN_PSP_NATIVE_MENU
+#ifdef VN_NATIVE_AUDIO
 #include "audio.h"
 #include "sdl_target.h"
 #include <stdio.h>

@@ -1,4 +1,4 @@
-"""Fuente Ren'Py y salida aislada del port PSP, independientes de los otros ports."""
+"""Perfiles del compilador directo de recursos Ren'Py de Snoot Game."""
 from dataclasses import dataclass
 import os
 from pathlib import Path
@@ -11,7 +11,7 @@ if DATA == GAME or DATA.is_relative_to(GAME):
 
 
 @dataclass(frozen=True)
-class PspProfile:
+class SourceProfile:
     name: str = "psp"
     view: tuple[int, int] = (480, 272)
     text_size: int = 14
@@ -20,4 +20,13 @@ class PspProfile:
     textscroll_scale: float = 1.0
 
 
-PROFILE = PspProfile()
+PROFILES = {
+    "psp": SourceProfile(),
+    "vita": SourceProfile(name="vita", view=(960, 544), text_size=21, text_width=730,
+                          choice_width=888, textscroll_scale=1.0),
+}
+PROFILE_NAME = os.environ.get("SNOOT_PROFILE", "psp").strip().lower() or "psp"
+try:
+    PROFILE = PROFILES[PROFILE_NAME]
+except KeyError as exc:
+    raise ValueError(f"perfil fuente no soportado: {PROFILE_NAME}") from exc

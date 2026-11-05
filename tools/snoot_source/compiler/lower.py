@@ -924,8 +924,7 @@ class Lowerer:
             reg = self.reg
             path = reg.music.pop(n.channel, None)
             if path is None:
-                if not reg.music:
-                    self.emit("MUSIC_STOP", n.line, fade=fade)
+                # Ren'Py deja este stop como no-op si no se ha iniciado música en ningún canal.
                 return state
             if "stem" in path.lower():
                 stems = sorted({p for p in reg.music.values() if "stem" in p.lower()})

@@ -54,7 +54,9 @@ const char *const game_text[T_COUNT] = {
 	[T_SKIPPING] = ">> Saltando",
 	[T_BOOT_TITLE] = "Snoot Game",
 	[T_BOOT_AUTHOR] = "por Cavemanon",
-#ifdef VN_PSP_NATIVE_MENU
+#if defined(VN_VITA_NATIVE_MENU)
+	[T_BOOT_PORT] = "Port de Vita hecho por Pako Tako",
+#elif defined(VN_PSP_NATIVE_MENU)
 	[T_BOOT_PORT] = "Port de PSP hecho por Pako Tako",
 #else
 	[T_BOOT_PORT] = "Port de PS1 hecho por Pako Tako",

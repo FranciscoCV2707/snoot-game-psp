@@ -9,6 +9,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 from .config import GAME
+from tools.assetpipe.profiles import PROFILES
 
 
 def _duration(path: Path) -> float:
@@ -26,7 +27,8 @@ def _uses_pcm(entry: dict, paths: list[Path]) -> bool:
 
 
 def convert(task) -> dict:
-    ident, entry, output, previous = task
+    ident, entry, output, previous, profile_name = task
+    profile = PROFILES[profile_name]
     paths = [GAME / p for p in entry.get("mix", [entry["path"]])]
     for path in paths:
         if not path.is_file():
@@ -35,8 +37,9 @@ def convert(task) -> dict:
     suffix = "PCM" if pcm else "OGG"
     target = Path(output) / f"A{ident:04d}.{suffix}"
     source_hashes = [hashlib.sha256(p.read_bytes()).hexdigest() for p in paths]
-    profile = "psp-22050-mono-s16le" if pcm else "psp-44100-stereo-q0"
-    if (previous and previous.get("profile") == profile and target.exists()
+    profile_key = (f"{profile_name}-{profile['audio_rate']}-mono-s16le" if pcm else
+                   f"{profile_name}-{profile['music_rate']}-stereo-q{profile['music_quality']}")
+    if (previous and previous.get("profile") == profile_key and target.exists()
             and previous["source"] == entry["path"] and previous["source_sha256"] == source_hashes
             and previous["sha256"] == hashlib.sha256(target.read_bytes()).hexdigest()):
         cached = dict(previous)
@@ -49,7 +52,7 @@ def convert(task) -> dict:
             command += ["-i", str(path)]
         if len(paths) > 1:
             command += ["-filter_complex", f"amix=inputs={len(paths)}:normalize=0"]
-        command += ["-ar", "22050", "-ac", "1", "-c:a", "pcm_s16le", "-f", "s16le", str(target)]
+        command += ["-ar", str(profile["audio_rate"]), "-ac", "1", "-c:a", "pcm_s16le", "-f", "s16le", str(target)]
         subprocess.run(command, check=True, capture_output=True)
     else:
         probe = json.loads(subprocess.run([
@@ -66,19 +69,22 @@ def convert(task) -> dict:
                 command += ["-i", str(path)]
             if len(paths) > 1:
                 command += ["-filter_complex", f"amix=inputs={len(paths)}:normalize=0"]
-            command += ["-ar", "44100", "-ac", "2", "-c:a", "libvorbis", "-q:a", "0", str(target)]
+            command += ["-ar", str(profile["music_rate"]), "-ac", "2", "-c:a", "libvorbis",
+                        "-q:a", str(profile["music_quality"]), str(target)]
             subprocess.run(command, check=True, capture_output=True)
     return {"id": ident, "source": entry["path"], "file": target.name, "copied_original": copied,
-            "codec": "pcm_s16le_mono" if pcm else "vorbis_stereo", "profile": profile,
+            "codec": "pcm_s16le_mono" if pcm else "vorbis_stereo", "profile": profile_key,
             "source_sha256": source_hashes,
             "sha256": hashlib.sha256(target.read_bytes()).hexdigest(), "bytes": target.stat().st_size}
 
 
-def build(meta: dict, output: Path) -> list[dict]:
+def build(meta: dict, output: Path, profile_name: str = "psp") -> list[dict]:
+    if profile_name not in {"psp", "vita"}:
+        raise ValueError(f"perfil de audio fuente no soportado: {profile_name}")
     manifest = output / "AUDIO_SOURCE.json"
     previous = {entry["id"]: entry for entry in json.loads(manifest.read_text(encoding="utf-8"))} if manifest.exists() else {}
     with ThreadPoolExecutor(max_workers=2) as pool:
-        entries = list(pool.map(convert, [(i, e, str(output), previous.get(i)) for i, e in enumerate(meta["audio"])]))
+        entries = list(pool.map(convert, [(i, e, str(output), previous.get(i), profile_name) for i, e in enumerate(meta["audio"])]))
     for entry in entries:
         obsolete_suffix = "OGG" if entry["codec"] == "pcm_s16le_mono" else "PCM"
         (output / f"A{entry['id']:04d}.{obsolete_suffix}").unlink(missing_ok=True)
