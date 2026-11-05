@@ -13,6 +13,8 @@ Hecho por **Pako Tako** · Adaptado directamente desde el código fuente origina
 
 [Capturas](#capturas) · [Instalación](#instalación) · [Compilar](#compilar-desde-el-código) · [Controles](#controles) · [Selector de desarrollo](#selector-de-capítulos-para-desarrolladores)
 
+[⬇️ Descargar la build de PSP y PSP Go](https://github.com/FranciscoCV2707/snoot-game-psp/releases/latest)
+
 </div>
 
 ---
