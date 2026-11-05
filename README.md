@@ -4,14 +4,14 @@
 
 **Port no oficial en español para PlayStation Portable y PSP Go**
 
-Hecho por **Pako Tako** · Basado directamente en el código fuente original de Snoot Game
+Hecho por **Pako Tako** · Adaptado directamente desde el código fuente original de Snoot Game
 
 ![Plataforma](https://img.shields.io/badge/plataforma-PSP%20%7C%20PSP%20Go-3151a3)
 ![Idioma](https://img.shields.io/badge/idioma-espa%C3%B1ol-2ea44f)
 ![Motor](https://img.shields.io/badge/motor-C%20%2B%20SDL2-6f42c1)
 ![Estado](https://img.shields.io/badge/estado-port%20en%20desarrollo-orange)
 
-[Instalación](#instalación) · [Compilar](#compilar-desde-el-código) · [Controles](#controles) · [Créditos](#créditos-y-licencias)
+[Capturas](#capturas) · [Instalación](#instalación) · [Compilar](#compilar-desde-el-código) · [Controles](#controles) · [Selector de desarrollo](#selector-de-capítulos-para-desarrolladores)
 
 </div>
 
@@ -23,7 +23,20 @@ Una adaptación nativa de **Snoot Game** para PSP. El juego se compila desde el 
 
 PSP y PSP Go comparten el mismo ejecutable. En PSP Go también se admite instalar el juego en la memoria interna.
 
-> Este port es un proyecto de fans en desarrollo. Se ha probado con PPSSPP; todavía falta validar el funcionamiento en consolas PSP y PSP Go físicas.
+> Este port es un proyecto de fans en desarrollo. Las capturas son del build ejecutado en PPSSPP; todavía falta validar el funcionamiento en consolas PSP y PSP Go físicas.
+
+## Capturas
+
+<p align="center">
+  <img src="docs/img/psp-menu.png" width="480" alt="Menú principal del port PSP en PPSSPP">
+  <br><sub>Menú principal en PPSSPP.</sub>
+</p>
+
+<p align="center">
+  <img src="docs/img/psp-escena-1.png" width="480" alt="Escena de Snoot Game en el port PSP">
+  <img src="docs/img/psp-escena-2.png" width="480" alt="Segunda escena de Snoot Game en el port PSP">
+  <br><sub>Escenas capturadas en PPSSPP a resolución de PSP.</sub>
+</p>
 
 ## Qué incluye
 
@@ -35,8 +48,8 @@ PSP y PSP Go comparten el mismo ejecutable. En PSP Go también se admite instala
 
 ## Instalación
 
-1. Descarga y descomprime el paquete de la sección **Releases**. Si aún no hay una publicación, compílalo siguiendo los pasos de abajo.
-2. Copia la carpeta `PSP/GAME/SNOOT` a la carpeta `PSP/GAME/` de la Memory Stick.
+1. Descarga y descomprime el paquete de la sección **Releases**. Si todavía no hay una publicación, compílalo siguiendo los pasos de abajo.
+2. Copia la carpeta `PSP/GAME/SNOOT` a `PSP/GAME/` en la Memory Stick.
 3. En PSP Go, también puedes copiarla a `ef0:/PSP/GAME/` para usar la memoria interna.
 4. Abre **Snoot Game** desde el menú **Juego**.
 
@@ -53,6 +66,17 @@ En PPSSPP, coloca `SNOOT` en `PSP/GAME/` dentro de la Memory Stick configurada. 
 | R | Saltar texto ya leído |
 | L / R | Cambiar de categoría o imagen en la galería |
 | □ | Ampliar una imagen de la galería |
+
+## Selector de capítulos para desarrolladores
+
+El port incluye un menú de prueba oculto para iniciar directamente la historia o capítulos individuales. Para abrirlo:
+
+1. Ve a la pantalla del título.
+2. Mantén presionados **L + R**.
+3. Sin soltar L y R, pulsa **SELECT**.
+4. Usa la cruceta para elegir y **✕** para iniciar. Pulsa **◯** para volver al título.
+
+El menú se llama **“Menú de capítulos (desarrollo)”**. Es una herramienta de desarrollo y no aparece entre las opciones normales del menú principal.
 
 ## Compilar desde el código
 
@@ -86,9 +110,9 @@ El ejecutable queda en `build/psp/EBOOT.PBP`. El paquete instalable se genera co
 
 **Port para PSP y PSP Go:** Pako Tako.
 
-**Juego original, historia, arte, música y traducción:** Cavemanon y colaboradores. Snoot Game es propiedad de sus autores originales. Este port no es oficial ni está afiliado con Cavemanon o Sony.
+**Juego original, historia, arte, música y traducción:** Cavemanon y colaboradores. Snoot Game pertenece a sus autores originales. Este port no es oficial ni está afiliado con Cavemanon o Sony.
 
-Consulta [`CREDITS.md`](CREDITS.md) y [`docs/licencias.md`](docs/licencias.md) para los créditos y requisitos de distribución. Al publicar una versión, incluye las licencias y el código fuente que correspondan.
+Consulta [`CREDITS.md`](CREDITS.md) y [`docs/licencias.md`](docs/licencias.md) para los créditos y requisitos de distribución.
 
 ---
 
