@@ -1,40 +1,95 @@
-﻿# Snoot Game para PSP y PSP Go
+﻿<div align="center">
 
-Port nativo e independiente del port de PlayStation 1. Hecho por fans; el juego original y sus recursos pertenecen a Cavemanon. El idioma incluido en este port es español.
+# Snoot Game para PSP
 
-PSP y PSP Go comparten el mismo `EBOOT.PBP`. En PSP se instala en `ms0:/PSP/GAME/SNOOT/`; en PSP Go también puede instalarse en `ef0:/PSP/GAME/SNOOT/`. El ejecutable detecta ambas rutas. Copia `build/psp/` a una carpeta `PSP/GAME/SNOOT/` en la Memory Stick o memoria interna, junto con `build/psp-data/DATA/`. El empaquetador crea un ZIP listo para copiar. También se puede abrir el EBOOT con PPSSPP.
+**Port no oficial en español para PlayStation Portable y PSP Go**
 
-## Requisitos para compilar
+Hecho por **Pako Tako** · Basado directamente en el código fuente original de Snoot Game
 
-- Windows 10/11, Python 3.12, Docker Desktop y FFmpeg (`ffmpeg` y `ffprobe` disponibles en PATH).
-- Dependencias Python de `requirements.txt`.
-- Una copia legal del código y recursos de Snoot Game original. Por defecto, el build busca `E:\snoot\snootgame\game`; se puede usar otra ruta con `--game` y `SNOOT_SOURCE`.
-- Docker descarga la imagen fijada de `pspdev/pspdev` durante el primer build.
+![Plataforma](https://img.shields.io/badge/plataforma-PSP%20%7C%20PSP%20Go-3151a3)
+![Idioma](https://img.shields.io/badge/idioma-espa%C3%B1ol-2ea44f)
+![Motor](https://img.shields.io/badge/motor-C%20%2B%20SDL2-6f42c1)
+![Estado](https://img.shields.io/badge/estado-port%20en%20desarrollo-orange)
 
-Este repositorio no incluye los recursos originales del juego. El proceso genera sus datos PSP directamente desde el directorio original; no usa los datos del port de PS1.
+[Instalación](#instalación) · [Compilar](#compilar-desde-el-código) · [Controles](#controles) · [Créditos](#créditos-y-licencias)
 
-## Build rápido (PowerShell)
+</div>
+
+---
+
+## El proyecto
+
+Una adaptación nativa de **Snoot Game** para PSP. El juego se compila desde el código fuente original de Ren'Py y genera sus propios recursos para PSP; no depende del port de PS1 ni reutiliza sus gráficos reducidos.
+
+PSP y PSP Go comparten el mismo ejecutable. En PSP Go también se admite instalar el juego en la memoria interna.
+
+> Este port es un proyecto de fans en desarrollo. Se ha probado con PPSSPP; todavía falta validar el funcionamiento en consolas PSP y PSP Go físicas.
+
+## Qué incluye
+
+- Interfaz adaptada a la pantalla y los controles de PSP, con el menú del juego como referencia.
+- Juego y textos en español; las imágenes opcionales están activadas.
+- Audio Ogg/Vorbis y recursos convertidos desde la instalación original.
+- Guardado, galería, capítulos extra y opciones del port.
+- Un mismo `EBOOT.PBP` para PSP y PSP Go.
+
+## Instalación
+
+1. Descarga y descomprime el paquete de la sección **Releases**. Si aún no hay una publicación, compílalo siguiendo los pasos de abajo.
+2. Copia la carpeta `PSP/GAME/SNOOT` a la carpeta `PSP/GAME/` de la Memory Stick.
+3. En PSP Go, también puedes copiarla a `ef0:/PSP/GAME/` para usar la memoria interna.
+4. Abre **Snoot Game** desde el menú **Juego**.
+
+En PPSSPP, coloca `SNOOT` en `PSP/GAME/` dentro de la Memory Stick configurada. El paquete contiene `EBOOT.PBP` y `DATA/`; conserva ambos.
+
+## Controles
+
+| PSP | Acción |
+|:---:|---|
+| ✕ | Aceptar y avanzar el texto |
+| ◯ | Volver |
+| Cruceta / stick | Navegar y elegir |
+| START | Abrir la pausa |
+| R | Saltar texto ya leído |
+| L / R | Cambiar de categoría o imagen en la galería |
+| □ | Ampliar una imagen de la galería |
+
+## Compilar desde el código
+
+### Requisitos
+
+- Windows 10/11 y Python 3.12.
+- Docker Desktop para el toolchain `pspdev/pspdev`.
+- FFmpeg, con `ffmpeg` y `ffprobe` en `PATH`.
+- Una copia legal del juego original. El repositorio busca `E:\snoot\snootgame\game` por defecto; se puede indicar otra ubicación.
+
+El repositorio no contiene los guiones, imágenes, música ni demás archivos originales. Debes tenerlos localmente para generar los datos.
+
+### Pasos (PowerShell)
 
 ```powershell
 py -3.12 -m venv .venv
 .\.venv\Scripts\Activate.ps1
 python -m pip install -r requirements.txt
+
+# Generar recursos PSP directamente desde el juego original
 python -m tools.snoot_source --game 'E:\snoot\snootgame\game'
+
+# Compilar el EBOOT y crear el paquete instalable
 python platforms\psp\build.py
 python tools\snoot_source\package.py
 ```
 
-Los datos quedan en `build/psp-data/DATA/` y el ejecutable de desarrollo en `build/psp/EBOOT.PBP`. El ZIP empaquetado queda en `dist/SnootGame-PSP-fuente-preview.zip`; su carpeta interna `PSP/GAME/SNOOT/` se copia a la raíz de la Memory Stick o a la memoria interna de PSP Go. Consulta [`docs/platforms/psp.md`](docs/platforms/psp.md) para instrucciones y opciones adicionales.
-
-## Alcance
-
-- Código fuente del port original para PSP, basado en el motor C compartido y SDL2 para PSP.
-- Menú nativo compuesto desde el arte y la traducción española del juego original.
-- Audio Ogg/Vorbis y datos compilados desde la fuente original.
-- PSP Go es una variante de instalación y almacenamiento del mismo build; no requiere un segundo ejecutable.
-- El backend de Vita y los ports de PS1/PS2 no forman parte de este repositorio.
+El ejecutable queda en `build/psp/EBOOT.PBP`. El paquete instalable se genera como `dist/SnootGame-PSP-fuente-preview.zip`. La guía de [compilación para PSP](docs/platforms/psp.md) documenta el build y las pruebas; las notas del [menú nativo](docs/psp-native-menu.md) describen su adaptación.
 
 ## Créditos y licencias
 
-Lee [`CREDITS.md`](CREDITS.md) y [`docs/licencias.md`](docs/licencias.md). Este proyecto no es oficial ni está afiliado con Cavemanon o Sony. Respeta las licencias del juego original y publica las fuentes correspondientes junto con cualquier distribución del port.
+**Port para PSP y PSP Go:** Pako Tako.
 
+**Juego original, historia, arte, música y traducción:** Cavemanon y colaboradores. Snoot Game es propiedad de sus autores originales. Este port no es oficial ni está afiliado con Cavemanon o Sony.
+
+Consulta [`CREDITS.md`](CREDITS.md) y [`docs/licencias.md`](docs/licencias.md) para los créditos y requisitos de distribución. Al publicar una versión, incluye las licencias y el código fuente que correspondan.
+
+---
+
+<div align="center"><sub>Proyecto de fans · El juego original pertenece a sus respectivos autores.</sub></div>
