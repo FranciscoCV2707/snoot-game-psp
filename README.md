@@ -37,3 +37,4 @@ Los datos quedan en `build/psp-data/DATA/` y el ejecutable de desarrollo en `bui
 ## Créditos y licencias
 
 Lee [`CREDITS.md`](CREDITS.md) y [`docs/licencias.md`](docs/licencias.md). Este proyecto no es oficial ni está afiliado con Cavemanon o Sony. Respeta las licencias del juego original y publica las fuentes correspondientes junto con cualquier distribución del port.
+
