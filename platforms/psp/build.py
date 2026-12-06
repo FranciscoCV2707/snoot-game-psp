@@ -57,6 +57,9 @@ def build(trace: bool = False, profile: str | None = "psp", defines=(), trace_fi
         flags.append(f"-D{flags_trace_file}")
     if profile == "psp":
         flags.append("-DVN_PSP_NATIVE_MENU")
+        # The psp profile ships OGG/PCM audio only; without the native mixer the build is silent (as Vita and PS2).
+        if "-DVN_NATIVE_AUDIO" not in flags:
+            flags.append("-DVN_NATIVE_AUDIO")
     if flags:
         command.append(f"EXTRA_CFLAGS={' '.join(flags)}")
     # make no mira las flags para decidir que recompilar: si cambio el perfil o el --trace, hay que tirar los objetos

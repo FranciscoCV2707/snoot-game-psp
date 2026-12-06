@@ -1,6 +1,6 @@
-"""Arma un disco con los datos de un perfil de consola (sprint D29).
+"""Genera recursos y guiones desde la copia del juego PC para un perfil Vita.
 
-Uso: python tools/profile/make_profile_disc.py psp
+Uso: python tools/profile/make_profile_disc.py psp|vita
 
 Reutiliza el ensamblado del kit (`snoot-ps1/tools/engine/build_game.py --data`), que es el único que sabe que el
 capítulo `STORY` del árbol es el `C39.VNB` que abre el motor y cómo se corta el texto por capítulo. Reimplementar ese
@@ -21,7 +21,8 @@ if profile == "psp":
     raise SystemExit(0)
 
 env = dict(os.environ, VN_PROFILE=profile, PYTHONPATH=str(KIT))
-dst = REPO / "build" / "ctl" / f"ps1-{profile}" / "disc"
+dst = (REPO / "build" / "ctl" / "vita-source" / "disc" if profile == "vita"
+       else REPO / "build" / "ctl" / f"ps1-{profile}" / "disc")
 
 
 def kit_call(code):

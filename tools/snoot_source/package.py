@@ -1,11 +1,33 @@
 """Empaqueta el EBOOT y los datos del fuente para PSP y PSP Go, sin entradas de autotest."""
 import hashlib
 import json
+import shutil
 from pathlib import Path
 from pathlib import PurePosixPath
 from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
 
 ROOT = Path(__file__).resolve().parents[2]
+
+
+def stage_runtime_data(data: Path, destination: Path) -> list[str]:
+    """Copia al paquete solo los recursos de runtime enumerados por el manifiesto."""
+    manifest_path = data.parent / "manifest.json"
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    names = manifest.get("runtime_files") if isinstance(manifest, dict) else None
+    if not isinstance(names, list) or not all(isinstance(name, str) for name in names):
+        raise ValueError(f"El manifiesto no contiene runtime_files: {manifest_path}")
+    if len(names) != len(set(names)):
+        raise ValueError(f"El manifiesto repite archivos de runtime: {manifest_path}")
+    for name in names:
+        if Path(name).name != name or name in {".", ".."}:
+            raise ValueError(f"Nombre de runtime inválido en el manifiesto: {name}")
+        source = data / name
+        if not source.is_file():
+            raise FileNotFoundError(source)
+    destination.mkdir(parents=True, exist_ok=True)
+    for name in names:
+        shutil.copy2(data / name, destination / name)
+    return names
 
 
 def verify_source_manifest(manifest: dict) -> int:
